@@ -1,0 +1,59 @@
+name: build-strata-q4lite-hip-gfx1030
+
+# Builds Strata's Qwen4-35B-A3B (q4_lite) HIP engine for a RDNA2 card (gfx1030, RX 6950 XT).
+# Run it from the Actions tab (Run workflow). Download the artifact at the end:
+#   strata-windows-x64-hip.zip  ->  extract on the PC, it carries the ROCm DLLs it needs.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 240
+    steps:
+      - name: Check out the fork
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Bring in PR #7774 (Qwen4-35B-A3B qwen4exp/q4_lite)
+        shell: pwsh
+        run: |
+          git fetch --depth 1 https://github.com/Niko1221/Strata.git refs/pull/7774/head
+          git checkout -f FETCH_HEAD
+          # when PR 7774 is merged, this branch is simply already main:
+          # git fetch --depth 1 origin main && git checkout -f origin/main
+          git log -1 --oneline
+
+      - name: Build tools
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check cmake ninja
+          $scripts = python -c "import sysconfig;print(sysconfig.get_path('scripts'))"
+          echo $scripts >> $env:GITHUB_PATH
+          cmake --version
+          ninja --version
+
+      - name: Build the q4_lite HIP engine (gfx1030)
+        shell: cmd
+        env:
+          STRATA_HIP_ARCHS: gfx1030
+          STRATA_CMAKE_EXTRA: -DSTRATA_GEOMETRY=q4_lite
+          STRATA_NO_VISION: "1"
+          STRATA_NO_SPLIT: "1"
+        run: terminal\tools\hip\build_windows.bat
+
+      - name: Show what was produced
+        shell: pwsh
+        run: |
+          Get-ChildItem dist | Format-Table Name,Length
+          Get-ChildItem build-hip-win -Recurse -Filter strata.exe | Select-Object FullName,Length
+
+      - name: Upload the engine
+        uses: actions/upload-artifact@v4
+        with:
+          name: strata-windows-x64-hip-gfx1030-q4lite
+          path: dist/strata-windows-x64-hip.zip
+          if-no-files-found: error
+          retention-days: 14
